@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--SNAPSHOT-SLOT-->
+<title>Support Review — Period Dashboard</title>
+<style>
+  :root{
+    --paper:#EAEEF3; --surface:#FFFFFF; --surface-2:#F5F8FB;
+    --ink:#1B2430; --muted:#5B6672; --faint:#8A94A0;
+    --line:#D3DAE2; --line-strong:#B9C3CE;
+    --steel:#2C6E8F; --steel-dk:#1F5065;
+    --crit:#B23A2E; --high:#D9822B; --med:#C9A227; --low:#3C8C5A; --inv:#8A94A0;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--paper);color:var(--ink);font-family:var(--sans);
+       font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
+  a{color:var(--steel)}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 20px 64px}
+
+  header.instr{position:sticky;top:0;z-index:5;background:var(--paper);
+    border-bottom:1px solid var(--line-strong);padding:14px 0 0}
+  .titlebar{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .titlebar h1{font-size:17px;margin:0;letter-spacing:.02em}
+  .titlebar .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.18em;
+    text-transform:uppercase;color:var(--steel);font-weight:700}
+  .grow{flex:1}
+  nav.tabs{display:flex;gap:4px;margin-top:6px}
+  nav.tabs button{font-family:var(--mono);font-size:12px;letter-spacing:.06em;
+    text-transform:uppercase;background:none;border:0;border-bottom:2px solid transparent;
+    color:var(--muted);padding:8px 14px;cursor:pointer}
+  nav.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--steel)}
+
+  .periodbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 4px}
+  .periodbar .lbl{font-size:16px;font-weight:600;min-width:220px}
+  .periodbar .partial{font-family:var(--mono);font-size:10px;letter-spacing:.08em;
+    text-transform:uppercase;background:var(--med);color:#3a2f00;border-radius:4px;padding:2px 6px}
+  button.btn{font-family:var(--sans);font-size:13px;color:var(--ink);cursor:pointer;
+    background:var(--surface);border:1px solid var(--line-strong);border-radius:6px;padding:6px 11px}
+  button.btn:disabled{opacity:.4;cursor:default}
+  button.btn.primary{background:var(--steel);color:#fff;border-color:var(--steel-dk)}
+  button.btn:focus{outline:2px solid var(--steel);outline-offset:1px}
+
+  .readout{display:flex;gap:0;flex-wrap:wrap;margin:10px 0 0;
+    border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:hidden}
+  .stat{padding:10px 16px;border-right:1px solid var(--line);min-width:120px}
+  .stat:last-child{border-right:0}
+  .stat .k{font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--faint)}
+  .stat .v{font-family:var(--mono);font-size:20px;font-weight:600;margin-top:2px}
+  .stat .v small{font-size:12px;color:var(--muted);font-weight:500}
+
+  /* comparison strip */
+  .compare{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .card .k{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--steel);font-weight:700}
+  .card .now{font-family:var(--mono);font-size:30px;font-weight:600;margin:4px 0 2px}
+  .card .base{font-size:12.5px;color:var(--muted)}
+  .card .delta{font-family:var(--mono);font-size:13px;font-weight:600;margin-top:6px}
+  .card .delta.up{color:var(--high)} .card .delta.down{color:var(--low)} .card .delta.flat{color:var(--faint)}
+  .basisline{font-size:12px;color:var(--faint);margin:8px 0 0}
+
+  /* note editor */
+  .note{background:var(--surface);border:1px solid var(--line);border-radius:10px;margin-top:16px}
+  .note .head{display:flex;align-items:baseline;justify-content:space-between;
+    padding:13px 16px;border-bottom:1px solid var(--line)}
+  .note .head .name{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--steel);font-weight:700}
+  .note .head .status{font-size:12px;color:var(--faint)}
+  .note .body{padding:12px 16px}
+  .note textarea{width:100%;min-height:110px;font-family:var(--sans);font-size:14px;line-height:1.5;
+    color:var(--ink);background:var(--surface-2);border:1px solid var(--line-strong);border-radius:8px;padding:10px 12px;resize:vertical}
+  .note .actions{display:flex;gap:10px;align-items:center;margin-top:10px}
+
+  /* panels */
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:0}
+  .panel.span2{grid-column:1 / -1}
+  .panel > .head{display:flex;align-items:baseline;justify-content:space-between;padding:13px 16px;border-bottom:1px solid var(--line)}
+  .panel .head .name{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--steel);font-weight:700}
+  .panel .head .tally{font-family:var(--mono);font-size:13px;color:var(--muted)}
+  .panel .body{padding:12px 16px;overflow:auto;max-height:340px}
+  .empty{color:var(--faint);font-size:13px;padding:8px 0}
+  .bar{display:grid;grid-template-columns:1fr 90px;align-items:center;gap:10px;margin:7px 0}
+  .bar .lab{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar .track{grid-column:1 / -1;height:8px;background:var(--surface-2);border-radius:5px;overflow:hidden;margin-top:-2px}
+  .bar .fill{height:100%;border-radius:5px;transition:width .5s cubic-bezier(.2,.7,.2,1)}
+  .bar .n{font-family:var(--mono);font-size:13px;text-align:right;color:var(--ink)}
+  .bar .n .pct{color:var(--faint);font-size:11px;margin-left:6px}
+  .bar .sev{text-align:left;font-size:10px;font-weight:600;letter-spacing:.03em;white-space:nowrap}
+  .rowline{display:grid;grid-template-columns:1fr 84px 68px;gap:8px;align-items:baseline}
+  .panel .head .right{display:flex;align-items:center;gap:8px}
+  button.exp{background:none;border:1px solid var(--line-strong);border-radius:6px;
+    color:var(--muted);font-size:13px;line-height:1;padding:3px 8px;cursor:pointer}
+  button.exp:hover{color:var(--ink);border-color:var(--steel)}
+  .more{color:var(--steel);font-size:12px;padding:8px 0 2px;cursor:pointer}
+  .more:hover{text-decoration:underline}
+  .modal{position:fixed;inset:0;background:rgba(20,30,40,.42);display:flex;
+    align-items:flex-start;justify-content:center;padding:40px 16px;z-index:20;overflow:auto}
+  .modal.hidden{display:none}
+  .sheet{background:var(--surface);border:1px solid var(--line-strong);border-radius:12px;
+    width:min(720px,100%);max-height:82vh;display:flex;flex-direction:column;box-shadow:0 24px 64px rgba(0,0,0,.28)}
+  .sheethead{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line)}
+  .sheethead .t{font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--steel);font-weight:700}
+  .sheethead .sub{font-size:12px;color:var(--muted);margin-left:10px}
+  .sheethead button{background:none;border:0;font-size:18px;cursor:pointer;color:var(--muted)}
+  .sheetbody{padding:14px 18px;overflow:auto}
+  .legend{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 -2px;font-size:12px;color:var(--muted)}
+  .legend .sw{color:#fff;font-size:10.5px;letter-spacing:.04em;border-radius:4px;padding:1px 7px}
+  .legend .grad{display:inline-block;width:130px;height:11px;border-radius:6px;
+    background:linear-gradient(to right,rgb(68,1,84),rgb(59,82,139),rgb(33,144,140),rgb(93,200,99),rgb(253,231,37))}
+  .legend .gradlbl{font-size:11px;color:var(--faint)}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0 4px}
+  .kpi{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .kpi .k{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+  .kpi .v{font-family:var(--mono);font-size:24px;font-weight:600;margin-top:3px}
+  .kpi .v small{font-size:12px;color:var(--muted);font-weight:500}
+  .item{padding:9px 0;border-bottom:1px solid var(--line)}
+  .item:last-child{border-bottom:0}
+  .item .top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .item .date{font-family:var(--mono);font-size:12px;color:var(--faint)}
+  .item .who{font-size:13px;font-weight:600}
+  .item .iss{font-size:13px;color:var(--muted)}
+  .chip{font-family:var(--mono);font-size:10.5px;letter-spacing:.05em;font-weight:700;text-transform:uppercase;color:#fff;border-radius:4px;padding:1px 6px}
+  .err{color:var(--crit);font-size:13px;margin:10px 0;min-height:16px}
+  .foot{margin-top:22px;font-size:11.5px;color:var(--faint);text-align:center}
+  .hidden{display:none !important}
+  nav.topnav{display:flex;gap:4px}
+  nav.topnav button{font-family:var(--mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase;
+    background:none;border:1px solid var(--line-strong);border-radius:6px;color:var(--muted);padding:7px 14px;cursor:pointer}
+  nav.topnav button[aria-selected="true"]{color:#fff;background:var(--steel);border-color:var(--steel-dk)}
+  .dls{display:flex;gap:8px}
+  .anls-controls{display:flex;align-items:center;gap:12px;margin:16px 0 4px;flex-wrap:wrap}
+  .anls-controls .lbl{font-size:12px;color:var(--muted)}
+  #trend-chart{width:100%;overflow:auto}
+  .rowclick{cursor:pointer}
+  .rowclick:hover{background:var(--surface-2)}
+  .entryhead{display:flex;align-items:center;gap:14px;margin:18px 0 6px}
+  .entryhead .etitle{font-size:18px;font-weight:600}
+  .kv{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;margin:6px 0 2px}
+  .kv .k{color:var(--faint);font-size:12px;letter-spacing:.04em;text-transform:uppercase;align-self:center}
+  .kv .v{font-size:14px}
+  .tick{display:grid;grid-template-columns:92px 84px 1fr;gap:10px;align-items:center;padding:8px 6px;border-bottom:1px solid var(--line)}
+  .tick:last-child{border-bottom:0}
+  .tick .d{font-family:var(--mono);font-size:12px;color:var(--faint)}
+  .tick .w{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  @media (max-width:820px){.grid,.compare{grid-template-columns:1fr}}
+  @media (prefers-reduced-motion:reduce){.bar .fill{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="instr">
+    <div class="titlebar">
+      <span class="eyebrow">Support Review</span>
+      <h1>Period dashboard</h1>
+      <span class="grow"></span>
+      <nav class="topnav" id="topnav">
+        <button data-view="overview" aria-selected="true">Overview</button>
+        <button data-view="analytics" aria-selected="false">Analytics</button>
+      </nav>
+      <span class="dls" id="dls">
+      <a class="btn primary" id="dl-html" href="#">Share report (HTML)</a>
+      <a class="btn" id="dl-docx" href="#">Word</a>
+      <a class="btn" id="dl" href="#">CSV</a>
+      </span>
+    </div>
+    <div id="ov-controls">
+    <nav class="tabs" id="tabs">
+      <button data-kind="week" aria-selected="true">Week</button>
+      <button data-kind="month" aria-selected="false">Month</button>
+      <button data-kind="year" aria-selected="false">Year</button>
+      <button data-kind="all" aria-selected="false">All time</button>
+    </nav>
+    <div class="periodbar">
+      <button class="btn" id="prev" title="Previous">◀</button>
+      <span class="lbl" id="plabel">…</span>
+      <span class="partial" id="partial" style="display:none">in progress</span>
+      <button class="btn" id="next" title="Next">▶</button>
+      <button class="btn" id="latest">Current</button>
+    </div>
+    <div class="readout">
+      <div class="stat"><div class="k">Tickets</div><div class="v" id="s-count">—</div></div>
+      <div class="stat"><div class="k">High / Critical</div><div class="v" id="s-serious">—</div></div>
+      <div class="stat"><div class="k">Hardware units</div><div class="v" id="s-hw">—</div></div>
+      <div class="stat"><div class="k">Alerts set aside</div><div class="v" id="s-alerts">—</div></div>
+    </div>
+    <div class="err" id="err"></div>
+    </div>
+  </header>
+
+  <section id="view-overview">
+  <section class="compare" id="compare"></section>
+
+  <section class="note">
+    <div class="head"><span class="name">Manual summary</span><span class="status" id="note-status"></span></div>
+    <div class="body">
+      <textarea id="note-text" placeholder="What happened this period that the numbers don't show? Saved with this period."></textarea>
+      <div class="actions">
+        <button class="btn primary" id="note-save">Save summary</button>
+        <span class="status" id="note-hint"></span>
+      </div>
+    </div>
+  </section>
+
+  <div class="legend"><span>Bar colour = typical (average) severity of the group — labelled per bar:</span>
+    <span class="sw" style="background:var(--low)">Low</span>
+    <span class="sw" style="background:var(--med)">Medium</span>
+    <span class="sw" style="background:var(--high)">High</span>
+    <span class="sw" style="background:var(--crit)">Critical</span>
+  </div>
+
+  <section class="grid">
+    <div class="panel" id="p-clients"><div class="head"><span class="name">Most common clients</span><span class="right"><span class="tally" id="t-clients"></span><button class="exp" data-k="clients" title="Expand">⤢</button></span></div><div class="body"></div></div>
+    <div class="panel" id="p-cats"><div class="head"><span class="name">Issue categories</span><span class="right"><span class="tally" id="t-cats"></span><button class="exp" data-k="cats" title="Expand">⤢</button></span></div><div class="body"></div></div>
+    <div class="panel" id="p-specifics"><div class="head"><span class="name">Specific issues</span><span class="right"><span class="tally" id="t-specifics"></span><button class="exp" data-k="specifics" title="Expand">⤢</button></span></div><div class="body"></div></div>
+    <div class="panel" id="p-hardware"><div class="head"><span class="name">Hardware replacements</span><span class="right"><span class="tally" id="t-hardware"></span><button class="exp" data-k="hardware" title="Expand">⤢</button></span></div><div class="body"></div></div>
+    <div class="panel span2" id="p-serious"><div class="head"><span class="name">High &amp; Critical issues</span><span class="right"><span class="tally" id="t-serious"></span><button class="exp" data-k="serious" title="Expand">⤢</button></span></div><div class="body"></div></div>
+    <div class="panel span2" id="p-tickets"><div class="head"><span class="name">All tickets in this period</span><span class="right"><span class="tally" id="t-tickets"></span><button class="exp" data-k="tickets" title="Expand">⤢</button></span></div><div class="body"></div></div>
+  </section>
+  </section><!-- /view-overview -->
+
+  <section id="view-analytics" class="hidden">
+    <div class="anls-controls">
+      <span class="lbl">Trend granularity</span>
+      <nav class="tabs" id="anls-kind">
+        <button data-kind="week" aria-selected="true">Weekly</button>
+        <button data-kind="month" aria-selected="false">Monthly</button>
+      </nav>
+      <span class="grow"></span>
+      <span class="basisline" id="anls-span"></span>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <section class="panel span2" id="p-trend"><div class="head"><span class="name">Volume trend</span><span class="right"><span class="tally" id="t-trend"></span></span></div><div class="body"><div id="trend-chart"></div></div></section>
+    <section class="panel span2" id="p-sevtrend"><div class="head"><span class="name">Severity mix over time</span><span class="right"><span class="tally" id="t-sevtrend"></span></span></div><div class="body"><div id="sev-chart"></div></div></section>
+    <section class="grid">
+      <div class="panel" id="p-lb-client"><div class="head"><span class="name">Clients — all-time</span><span class="right"><span class="tally" id="t-lb-client"></span><button class="exp" data-k="lbclient" title="Expand">⤢</button></span></div><div class="body"></div></div>
+      <div class="panel" id="p-lb-site"><div class="head"><span class="name">Sites — all-time</span><span class="right"><span class="tally" id="t-lb-site"></span><button class="exp" data-k="lbsite" title="Expand">⤢</button></span></div><div class="body"></div></div>
+      <div class="panel" id="p-lb-cat"><div class="head"><span class="name">Categories — all-time</span><span class="right"><span class="tally" id="t-lb-cat"></span><button class="exp" data-k="lbcat" title="Expand">⤢</button></span></div><div class="body"></div></div>
+      <div class="panel" id="p-lb-spec"><div class="head"><span class="name">Specific issues — all-time</span><span class="right"><span class="tally" id="t-lb-spec"></span><button class="exp" data-k="lbspec" title="Expand">⤢</button></span></div><div class="body"></div></div>
+    </section>
+  </section>
+
+  <section id="view-entry" class="hidden">
+    <div class="entryhead">
+      <a class="btn" id="entry-back" href="#overview">← Back</a>
+      <span id="entry-title" class="etitle"></span>
+    </div>
+    <div id="entry-body"></div>
+  </section>
+
+  <div class="modal hidden" id="modal">
+    <div class="sheet">
+      <div class="sheethead"><span><span class="t" id="modal-title"></span><span class="sub" id="modal-sub"></span></span><button id="modal-close" aria-label="Close">✕</button></div>
+      <div class="sheetbody" id="modal-body"></div>
+    </div>
+  </div>
+
+  <div class="foot">Live from the tracker database · localhost</div>
+</div>
+
+<script>
+"use strict";
+const SEV = {
+  Critical:{c:"var(--crit)",r:4}, High:{c:"var(--high)",r:3},
+  Medium:{c:"var(--med)",r:2}, Low:{c:"var(--low)",r:1}, Invalid:{c:"var(--inv)",r:0}
+};
+const ALERT="Invalid";
+const $ = s => document.querySelector(s);
+const el = (t,c,txt)=>{const e=document.createElement(t); if(c)e.className=c; if(txt!=null)e.textContent=txt; return e;};
+const sevRank = s => (SEV[s]?SEV[s].r:-1);
+const sevColor = s => (SEV[s]?SEV[s].c:"var(--steel)");
+function fmtDate(iso){ if(!iso) return ""; const d=new Date(iso); return isNaN(d)?String(iso).slice(0,10):d.toISOString().slice(0,10); }
+function chip(sev){ const c=el("span","chip",sev); c.style.background=sevColor(sev); return c; }
+
+function parseParts(r){
+  const raw=(r.hardware_parts||"").trim();
+  if(raw){ try{ const a=JSON.parse(raw);
+    if(Array.isArray(a)) return a.map(x=>({name:String(x[0]).trim(), qty:Number(x[1])||0})).filter(p=>p.name&&p.qty>0);
+  }catch(e){} }
+  const s=(r.hardware_replaced||"").trim(); if(!s) return [];
+  return s.split(",").map(t=>t.trim()).filter(Boolean).map(t=>{
+    const m=t.match(/^(.*\S)\s*[×x]\s*(\d+)$/); return m?{name:m[1].trim(),qty:parseInt(m[2],10)}:{name:t,qty:1};
+  });
+}
+function hardwareTotals(rows){
+  const m=new Map();
+  for(const r of rows) for(const p of parseParts(r)){
+    let g=m.get(p.name); if(!g){g={key:p.name,count:0,sevSum:0,rows:0};m.set(p.name,g);}
+    g.count+=p.qty; g.sevSum+=Math.max(0,sevRank(r.severity)); g.rows++;
+  }
+  return [...m.values()].map(g=>({...g, avgSev:g.rows?g.sevSum/g.rows:0}))
+    .sort((a,b)=>b.count-a.count||a.key.localeCompare(b.key));
+}
+function tally(rows,keyFn){
+  const m=new Map();
+  for(const r of rows){ const k=keyFn(r); if(k==null) continue; const key=String(k).trim(); if(!key) continue;
+    let g=m.get(key); if(!g){g={key,count:0,sevSum:0};m.set(key,g);}
+    g.count++; g.sevSum+=Math.max(0,sevRank(r.severity)); }
+  return [...m.values()].map(g=>({...g, avgSev:g.count?g.sevSum/g.count:0}))
+    .sort((a,b)=>b.count-a.count||a.key.localeCompare(b.key));
+}
+/* colour encodes the group's TYPICAL (average) severity, and each bar is
+   labelled with that level so equal-length bars read clearly */
+const SEV_NAME={1:"Low",2:"Medium",3:"High",4:"Critical"};
+function sevAvgName(avg){ return avg>0 ? SEV_NAME[Math.max(1,Math.min(4,Math.round(avg)))] : "—"; }
+function heatColor(avg){
+  if(!(avg>0)) return "var(--steel)";
+  const name=sevAvgName(avg);
+  return SEV[name] ? SEV[name].c : "var(--steel)";
+}
+const pctOf=(n,total)=> total? Math.round(n/total*100):0;
+
+function barList(node,items,{top=12,full=false}={}){
+  node.innerHTML="";
+  if(!items.length){ node.appendChild(el("div","empty","No data in this period.")); return; }
+  const max=items[0].count, total=items.reduce((a,b)=>a+b.count,0);
+  (full?items:items.slice(0,top)).forEach(it=>{
+    const wrap=el("div","bar"), line=el("div","rowline");
+    line.appendChild(el("div","lab",it.key||"—"));
+    const n=el("div","n"); n.appendChild(document.createTextNode(String(it.count)));
+    n.appendChild(el("span","pct",pctOf(it.count,total)+"%"));
+    line.appendChild(n);
+    const sev=el("div","sev",sevAvgName(it.avgSev)); sev.style.color=heatColor(it.avgSev);
+    line.appendChild(sev);
+    wrap.appendChild(line);
+    const track=el("div","track"), fill=el("div","fill");
+    fill.style.width=Math.max(3,Math.round(it.count/max*100))+"%";
+    fill.style.background=heatColor(it.avgSev);          // colour = typical severity
+    track.appendChild(fill); wrap.appendChild(track); node.appendChild(wrap);
+  });
+  if(!full && items.length>top){
+    node.appendChild(el("div","more",`Show all ${items.length} →`));
+  }
+}
+
+/* ---- app state ---- */
+let KIND="week", KEY=null, DIRTY=false;
+
+function api(path){ return fetch(path).then(r=>r.json()); }
+
+function metricCard(title, cur, delta){
+  const c=el("div","card");
+  c.appendChild(el("div","k",title));
+  c.appendChild(el("div","now",String(cur)));
+  if(delta===null || delta===undefined){
+    c.appendChild(el("div","base","no comparison available"));
+    return c;
+  }
+  const dir = delta.abs>0?"up":delta.abs<0?"down":"flat";
+  const arrow = delta.abs>0?"▲":delta.abs<0?"▼":"→";
+  const pct = (delta.pct===null||delta.pct===undefined)?"":` (${delta.abs>0?"+":""}${delta.pct}%)`;
+  const d=el("div","delta "+dir, `${arrow} ${delta.abs>0?"+":""}${delta.abs}${pct}`);
+  c.appendChild(d);
+  return c;
+}
+
+function renderCompare(cmp){
+  const box=$("#compare"); box.innerHTML="";
+  const cur=cmp.current, base=cmp.baseline, dl=cmp.deltas;
+  const labels={issues:"Issues", serious:"High + Critical", hw_units:"Hardware units"};
+  ["issues","serious","hw_units"].forEach(m=>{
+    const card=metricCard(labels[m], cur[m], dl?dl[m]:null);
+    if(base) card.querySelector(".now").after(el("div","base",`vs ${base[m]} — ${cmp.label}`));
+    box.appendChild(card);
+  });
+  const note=el("div","basisline");
+  if(cmp.basis==="trailing") note.textContent=`Compared with the ${cmp.label}.`;
+  else if(cmp.basis==="alltime") note.textContent="All-time totals — no period comparison.";
+  else note.textContent="Not enough completed periods yet to compare.";
+  box.appendChild(note);
+}
+
+const PANELS={};   // k -> {title, sub, render(node)}
+function openModal(k){
+  const p=PANELS[k]; if(!p) return;
+  $("#modal-title").textContent=p.title;
+  $("#modal-sub").textContent=p.sub||"";
+  p.render($("#modal-body"));
+  $("#modal").classList.remove("hidden");
+}
+function closeModal(){ $("#modal").classList.add("hidden"); }
+
+function ticketRow(r){
+  const it=el("div","item rowclick"); it.dataset.id=r.id;
+  const top=el("div","top");
+  top.appendChild(chip(r.severity));
+  top.appendChild(el("span","date",fmtDate(r.event_date)));
+  top.appendChild(el("span","who",`${r.client||"—"} · ${r.site||"—"}`));
+  it.appendChild(top);
+  it.appendChild(el("div","iss",`${r.category||"—"} → ${r.specific||"—"}`));
+  return it;
+}
+function renderSerious(node, rows){
+  node.innerHTML="";
+  if(!rows.length){ node.appendChild(el("div","empty","None in this period.")); return; }
+  rows.slice().sort((a,b)=>sevRank(b.severity)-sevRank(a.severity)||String(b.event_date).localeCompare(String(a.event_date)))
+    .forEach(r=>node.appendChild(ticketRow(r)));
+}
+function renderTicketList(node, rows){
+  node.innerHTML="";
+  if(!rows.length){ node.appendChild(el("div","empty","No tickets in this period.")); return; }
+  rows.slice().sort((a,b)=>String(b.event_date).localeCompare(String(a.event_date)))
+    .forEach(r=>node.appendChild(ticketRow(r)));
+}
+
+function renderPanels(rows){
+  const issues=rows.filter(r=>r.severity!==ALERT);
+  const alerts=rows.filter(r=>r.severity===ALERT).length;
+  const serious=issues.filter(r=>r.severity==="High"||r.severity==="Critical");
+  $("#s-count").textContent=issues.length;
+  $("#s-serious").textContent=serious.length;
+  $("#s-hw").textContent=hardwareTotals(issues).reduce((a,b)=>a+b.count,0);
+  $("#s-alerts").textContent=alerts;
+
+  const clients=tally(issues,r=>r.client); barList($("#p-clients .body"),clients); $("#t-clients").textContent=`${clients.length} clients`;
+  const cats=tally(issues,r=>r.category); barList($("#p-cats .body"),cats); $("#t-cats").textContent=`${cats.length} categories`;
+  const specs=tally(issues,r=>r.specific?`${r.specific} — ${r.category}`:""); barList($("#p-specifics .body"),specs); $("#t-specifics").textContent=`${specs.length} distinct`;
+  const hw=hardwareTotals(issues); barList($("#p-hardware .body"),hw); $("#t-hardware").textContent=`${hw.reduce((a,b)=>a+b.count,0)} units`;
+  renderSerious($("#p-serious .body"),serious); $("#t-serious").textContent=`${serious.length}`;
+  renderTicketList($("#p-tickets .body"),issues); $("#t-tickets").textContent=`${issues.length}`;
+
+  PANELS.clients={title:"Most common clients", sub:`${clients.length} clients`, render:n=>barList(n,clients,{full:true})};
+  PANELS.cats={title:"Issue categories", sub:`${cats.length} categories`, render:n=>barList(n,cats,{full:true})};
+  PANELS.specifics={title:"Specific issues", sub:`${specs.length} distinct`, render:n=>barList(n,specs,{full:true})};
+  PANELS.hardware={title:"Hardware replacements", sub:`${hw.reduce((a,b)=>a+b.count,0)} units`, render:n=>barList(n,hw,{full:true})};
+  PANELS.serious={title:"High & Critical issues", sub:`${serious.length}`, render:n=>renderSerious(n,serious)};
+  PANELS.tickets={title:"All tickets in this period", sub:`${issues.length}`, render:n=>renderTicketList(n,issues)};
+}
+
+function setNoteStatus(txt){ $("#note-status").textContent=txt||""; }
+function markDirty(d){ DIRTY=d; $("#note-hint").textContent=d?"unsaved changes":""; }
+
+function render(pl){
+  $("#err").textContent="";
+  KEY=pl.period.key;
+  $("#plabel").textContent=pl.period.label;
+  $("#partial").style.display = pl.period.partial ? "" : "none";
+  $("#prev").disabled = !pl.nav.prev;
+  $("#prev").onclick = pl.nav.prev ? (()=>load(KIND, pl.nav.prev)) : null;
+  $("#next").disabled = !pl.nav.next;
+  $("#next").onclick = pl.nav.next ? (()=>load(KIND, pl.nav.next)) : null;
+  $("#latest").onclick=()=>load(KIND, pl.nav.latest);
+  const q=`?kind=${KIND}&key=${encodeURIComponent(KEY)}`;
+  $("#dl-html").href="/api/report.html"+q;
+  $("#dl-docx").href="/api/report.docx"+q;
+  $("#dl").href="/api/export"+q;
+  renderCompare(pl.comparison);
+  renderPanels(pl.rows);
+  $("#note-text").value = pl.note || "";
+  markDirty(false);
+  setNoteStatus("");
+}
+
+function load(kind, key){
+  KIND=kind;
+  document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-selected", b.dataset.kind===kind));
+  const q = key ? `?kind=${kind}&key=${encodeURIComponent(key)}` : `?kind=${kind}`;
+  api("/api/period"+q).then(pl=>{
+    if(pl.error){ $("#err").textContent=pl.error; return; }
+    render(pl); OV_LOADED=true;
+  }).catch(e=>{ $("#err").textContent="Could not reach the server: "+e; });
+}
+
+function drawSevStacked(node, trend, kind){
+  node.innerHTML="";
+  if(!trend.length){ node.appendChild(el("div","empty","No data.")); return; }
+  const sevs=[["Low","var(--low)"],["Medium","var(--med)"],["High","var(--high)"],["Critical","var(--crit)"]];
+  const W=Math.max(560, trend.length*46), H=250, L=30, B=44, T=12, R=12;
+  const maxV=Math.max(1, ...trend.map(t=>sevs.reduce((a,s)=>a+(t[s[0]]||0),0)));
+  const bw=Math.min(26, (W-L-R)/trend.length*0.6);
+  const X=i=> L + (trend.length===1? (W-L-R)/2 : i*((W-L-R)/(trend.length-1)));
+  const Y=v=> T + (H-T-B)*(1 - v/maxV);
+  const NS="http://www.w3.org/2000/svg";
+  const svg=document.createElementNS(NS,"svg");
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`); svg.setAttribute("width","100%"); svg.setAttribute("height",String(H));
+  const mk=(t,a)=>{const n=document.createElementNS(NS,t); for(const k in a) n.setAttribute(k,a[k]); return n;};
+  svg.appendChild(mk("line",{x1:L,y1:Y(0),x2:W-R,y2:Y(0),stroke:"#D3DAE2","stroke-width":1}));
+  trend.forEach((t,i)=>{
+    let acc=0;
+    sevs.forEach(s=>{
+      const v=t[s[0]]||0; if(!v) return;
+      const y0=Y(acc), y1=Y(acc+v);
+      svg.appendChild(mk("rect",{x:X(i)-bw/2,y:y1,width:bw,height:Math.max(0,y0-y1),fill:s[1]}));
+      acc+=v;
+    });
+  });
+  const step=Math.max(1,Math.ceil(trend.length/8));
+  trend.forEach((t,i)=>{ if(i%step && i!==trend.length-1) return;
+    const tx=mk("text",{x:X(i),y:H-B+16,"font-size":10,fill:"#8A94A0","text-anchor":"middle"});
+    tx.textContent = kind==="week"? t.key.slice(5) : t.key; svg.appendChild(tx); });
+  node.appendChild(svg);
+  const lg=el("div","basisline");
+  sevs.forEach(s=>{ const sp=el("span"); sp.textContent="■ "+s[0]+"  "; sp.style.color=s[1]; lg.appendChild(sp); });
+  node.appendChild(lg);
+}
+
+function renderKpis(k){
+  const box=$("#kpis"); box.innerHTML="";
+  const card=(label,val,sub)=>{ const c=el("div","kpi"); c.appendChild(el("div","k",label));
+    const v=el("div","v"); v.appendChild(document.createTextNode(String(val)));
+    if(sub){ const s=el("small"," "+sub); v.appendChild(s); } c.appendChild(v); box.appendChild(c); };
+  card("Total tickets", k.total, "all-time");
+  card("Average", k.avg_per, k.avg_per_label);
+  card("High + Critical", k.pct_serious+"%", "of tickets");
+  card("Hardware units", k.hw_units, "all-time");
+  card("Clients", k.clients, "");
+  card("Sites", k.sites, "");
+  if(k.busiest) card("Busiest", k.busiest.count, k.busiest.label);
+}
+
+/* ---------- Analytics view ---------- */
+let ANLS_KIND="week";
+const CHART={issues:"#2C6E8F", serious:"#B23A2E", hw_units:"#C9A227"};
+function drawTrend(node, trend, kind){
+  node.innerHTML="";
+  if(!trend.length){ node.appendChild(el("div","empty","No data.")); return; }
+  const series=[["issues","Issues"],["serious","High + Critical"],["hw_units","Hardware units"]];
+  const W=Math.max(560, trend.length*46), H=250, L=36, B=44, T=12, R=12;
+  const maxV=Math.max(1, ...trend.flatMap(t=>series.map(s=>t[s[0]])));
+  const X=i=> L + (trend.length===1?0:i*((W-L-R)/(trend.length-1)));
+  const Y=v=> T + (H-T-B)*(1 - v/maxV);
+  const NS="http://www.w3.org/2000/svg";
+  const svg=document.createElementNS(NS,"svg");
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`); svg.setAttribute("width","100%"); svg.setAttribute("height",String(H));
+  const mk=(t,a)=>{const n=document.createElementNS(NS,t); for(const k in a) n.setAttribute(k,a[k]); return n;};
+  svg.appendChild(mk("line",{x1:L,y1:Y(0),x2:W-R,y2:Y(0),stroke:"#D3DAE2","stroke-width":1}));
+  svg.appendChild(mk("line",{x1:L,y1:Y(maxV),x2:W-R,y2:Y(maxV),stroke:"#EAEEF3","stroke-width":1}));
+  let lab=mk("text",{x:2,y:Y(maxV)+4,"font-size":10,fill:"#8A94A0"}); lab.textContent=maxV; svg.appendChild(lab);
+  series.forEach(s=>{
+    const pts=trend.map((t,i)=>`${X(i)},${Y(t[s[0]])}`).join(" ");
+    svg.appendChild(mk("polyline",{points:pts,fill:"none",stroke:CHART[s[0]],"stroke-width":2}));
+    trend.forEach((t,i)=>svg.appendChild(mk("circle",{cx:X(i),cy:Y(t[s[0]]),r:2.6,fill:CHART[s[0]]})));
+  });
+  const step=Math.max(1,Math.ceil(trend.length/8));
+  trend.forEach((t,i)=>{ if(i%step && i!==trend.length-1) return;
+    const tx=mk("text",{x:X(i),y:H-B+16,"font-size":10,fill:"#8A94A0","text-anchor":"middle"});
+    tx.textContent = kind==="week"? t.key.slice(5) : t.key; svg.appendChild(tx);
+    if(t.partial){ const p=mk("text",{x:X(i),y:H-B+28,"font-size":8,fill:"#8A94A0","text-anchor":"middle"}); p.textContent="(so far)"; svg.appendChild(p);} });
+  node.appendChild(svg);
+  const lg=el("div","basisline");
+  series.forEach(s=>{ const sp=el("span"); sp.textContent="● "+s[1]+"   "; sp.style.color=CHART[s[0]]; lg.appendChild(sp); });
+  node.appendChild(lg);
+}
+function loadAnalytics(){
+  const n = ANLS_KIND==="month" ? 12 : 16;
+  api(`/api/analytics?kind=${ANLS_KIND}&n=${n}`).then(a=>{
+    if(a.error){ $("#trend-chart").innerHTML=""; return; }
+    document.querySelectorAll("#anls-kind button").forEach(b=>b.setAttribute("aria-selected", b.dataset.kind===ANLS_KIND));
+    $("#anls-span").textContent=`Last ${a.trend.length} ${a.kind}s · leaderboards are all-time`;
+    renderKpis(a.kpis);
+    $("#t-trend").textContent=`${a.trend.length} ${a.kind}s`;
+    drawTrend($("#trend-chart"), a.trend, a.kind);
+    $("#t-sevtrend").textContent=`${a.trend.length} ${a.kind}s`;
+    drawSevStacked($("#sev-chart"), a.trend, a.kind);
+    const boards=[["client",a.clients,"clients"],["site",a.sites,"sites"],
+                  ["cat",a.categories,"categories"],["spec",a.specifics,"issues"]];
+    boards.forEach(([id,data,word])=>{
+      barList($(`#p-lb-${id} .body`), data); $(`#t-lb-${id}`).textContent=`${data.length} ${word}`;
+    });
+    PANELS.lbclient={title:"Clients — all-time", sub:`${a.clients.length}`, render:x=>barList(x,a.clients,{full:true})};
+    PANELS.lbsite={title:"Sites — all-time", sub:`${a.sites.length}`, render:x=>barList(x,a.sites,{full:true})};
+    PANELS.lbcat={title:"Categories — all-time", sub:`${a.categories.length}`, render:x=>barList(x,a.categories,{full:true})};
+    PANELS.lbspec={title:"Specific issues — all-time", sub:`${a.specifics.length}`, render:x=>barList(x,a.specifics,{full:true})};
+  }).catch(e=>{ $("#trend-chart").textContent="Could not reach the server: "+e; });
+}
+
+/* ---------- Entry view ---------- */
+function loadEntry(id){
+  api("/api/entry?id="+encodeURIComponent(id)).then(d=>{
+    if(d.error){ $("#entry-title").textContent="Entry not found"; $("#entry-body").innerHTML=""; return; }
+    renderEntry(d);
+  }).catch(e=>{ $("#entry-title").textContent="Could not reach the server"; });
+}
+function historyPanel(title, rows){
+  const p=el("section","panel"), h=el("div","head");
+  h.appendChild(el("span","name",title));
+  const rt=el("span","right"); rt.appendChild(el("span","tally",String(rows.length))); h.appendChild(rt);
+  p.appendChild(h);
+  const bd=el("div","body");
+  if(!rows.length) bd.appendChild(el("div","empty","None."));
+  rows.forEach(r=>{
+    const row=el("div","tick rowclick"); row.dataset.id=r.id;
+    row.appendChild(el("div","d",fmtDate(r.event_date)));
+    row.appendChild(chip(r.severity));
+    row.appendChild(el("div","w",`${r.client||"—"} · ${r.site||"—"} — ${r.category||"—"} → ${r.specific||"—"}`));
+    bd.appendChild(row);
+  });
+  p.appendChild(bd); return p;
+}
+function renderEntry(d){
+  const e=d.entry, title=$("#entry-title");
+  title.innerHTML=""; title.appendChild(chip(e.severity));
+  title.appendChild(document.createTextNode(` #${e.id} · ${e.client||"—"} · ${e.site||"—"}`));
+  const body=$("#entry-body"); body.innerHTML="";
+  const parts=(e.parts||[]).map(p=>`${p.name} ×${p.qty}`).join(", ")||"—";
+  const kv=el("div","kv");
+  const add=(k,v)=>{ kv.appendChild(el("div","k",k)); kv.appendChild(el("div","v",v)); };
+  add("Date", fmtDate(e.event_date));
+  add("Issue", `${e.category||"—"} → ${e.specific||"—"}`);
+  add("Hardware", parts);
+  add("Front", e.front_title || e.front_id || "—");
+  add("Comment", e.comment || "—");
+  if(d.thread) add("Email thread", `${d.thread.count} messages (${d.thread.first} → ${d.thread.last})`);
+  const card=el("section","panel"), ch=el("div","head"); ch.appendChild(el("span","name","Ticket details"));
+  card.appendChild(ch); const cb=el("div","body"); cb.appendChild(kv); card.appendChild(cb); body.appendChild(card);
+  body.appendChild(historyPanel("Same conversation", d.same_conversation));
+  body.appendChild(historyPanel("This client's history", d.client_history));
+  body.appendChild(historyPanel("This site's history", d.site_history));
+}
+
+/* ---------- routing ---------- */
+let OV_LOADED=false;
+function route(){
+  const h=location.hash.replace(/^#/,"");
+  let view="overview", id=null;
+  if(h.indexOf("entry/")===0){ view="entry"; id=h.split("/")[1]; }
+  else if(h==="analytics"){ view="analytics"; }
+  ["overview","analytics","entry"].forEach(x=>$("#view-"+x).classList.toggle("hidden", x!==view));
+  $("#ov-controls").classList.toggle("hidden", view!=="overview");
+  $("#dls").classList.toggle("hidden", view!=="overview");
+  document.querySelectorAll("#topnav button").forEach(b=>{
+    const on = (b.dataset.view==="analytics" && view==="analytics") ||
+               (b.dataset.view==="overview" && view!=="analytics");
+    b.setAttribute("aria-selected", on?"true":"false");
+  });
+  if(view==="overview"){ if(!OV_LOADED) load(KIND, null); }
+  else if(view==="analytics"){ loadAnalytics(); }
+  else if(view==="entry"){ loadEntry(id); }
+  window.scrollTo(0,0);
+}
+
+document.querySelectorAll("#tabs button").forEach(b=>{
+  b.addEventListener("click", ()=>load(b.dataset.kind, null));   // null -> current period of that kind
+});
+document.querySelectorAll("#topnav button").forEach(b=>{
+  b.addEventListener("click", ()=>{ location.hash = b.dataset.view==="analytics" ? "#analytics" : "#overview"; });
+});
+document.querySelectorAll("#anls-kind button").forEach(b=>{
+  b.addEventListener("click", ()=>{ ANLS_KIND=b.dataset.kind; loadAnalytics(); });
+});
+// clicks: expand, "show all", and ticket rows -> entry detail
+document.addEventListener("click", e=>{
+  const ex=e.target.closest(".exp"); if(ex){ openModal(ex.dataset.k); return; }
+  const more=e.target.closest(".more");
+  if(more){ const panel=more.closest(".panel"); const b=panel&&panel.querySelector(".exp"); if(b) openModal(b.dataset.k); return; }
+  const row=e.target.closest(".rowclick"); if(row&&row.dataset.id){ closeModal(); location.hash="#entry/"+row.dataset.id; return; }
+});
+$("#modal-close").addEventListener("click", closeModal);
+$("#modal").addEventListener("click", e=>{ if(e.target.id==="modal") closeModal(); });
+document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeModal(); });
+$("#note-text").addEventListener("input", ()=>markDirty(true));
+$("#note-save").addEventListener("click", ()=>{
+  const body={kind:KIND, key:KEY, note:$("#note-text").value};
+  fetch("/api/note",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
+    .then(r=>r.json()).then(res=>{
+      if(res.error){ setNoteStatus("save failed: "+res.error); return; }
+      markDirty(false); setNoteStatus("saved "+(res.updated_at||"").replace("T"," "));
+    }).catch(e=>setNoteStatus("save failed: "+e));
+});
+window.addEventListener("beforeunload", e=>{ if(DIRTY){ e.preventDefault(); e.returnValue=""; } });
+window.addEventListener("hashchange", route);
+
+function initSnapshot(pl){
+  // static, self-contained view: hide all live controls, render read-only
+  ["#topnav","#dls","#tabs","#prev","#next","#latest"]
+    .forEach(s=>{const n=$(s); if(n) n.style.display="none";});
+  $("#note-save").style.display="none";
+  const ta=$("#note-text"); ta.readOnly=true; ta.style.background="var(--surface)";
+  $("#plabel").textContent=pl.period.label;
+  $("#partial").style.display = pl.period.partial ? "" : "none";
+  renderCompare(pl.comparison);
+  renderPanels(pl.rows);
+  ta.value = pl.note || "";
+  $("#note-hint").textContent=""; $("#note-status").textContent="";
+  const foot=document.querySelector(".foot");
+  if(foot) foot.textContent="Snapshot generated "+String(pl.generated||"").replace("T"," ");
+}
+
+if (window.__SNAPSHOT__) initSnapshot(window.__SNAPSHOT__);
+else route();
+</script>
+</body>
+</html>

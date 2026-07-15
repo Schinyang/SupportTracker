@@ -1,0 +1,22 @@
+# --- secrets & per-deployment settings (NEVER commit) -----------------------
+config.py
+tracker/config.py
+
+# --- data (contains real ticket data) ---------------------------------------
+*.db
+*.db-wal
+*.db-shm
+
+# --- runtime files from tracker.sh ------------------------------------------
+.tracker-server.pid
+.tracker-server.log
+
+# --- python / virtualenv ----------------------------------------------------
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+
+# --- OS cruft ---------------------------------------------------------------
+.DS_Store
+Thumbs.db

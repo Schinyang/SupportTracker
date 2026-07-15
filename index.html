@@ -117,6 +117,13 @@
   .kpi .k{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
   .kpi .v{font-family:var(--mono);font-size:24px;font-weight:600;margin-top:3px}
   .kpi .v small{font-size:12px;color:var(--muted);font-weight:500}
+  .mv-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:22px}
+  .mv-col .mv-title{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--steel);font-weight:700;margin-bottom:6px}
+  .mv{display:grid;grid-template-columns:1fr 60px 68px;gap:8px;align-items:baseline;padding:5px 0;border-bottom:1px solid var(--line)}
+  .mv:last-child{border-bottom:0}
+  .mvk{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mvd{font-family:var(--mono);font-weight:600;font-size:12px;text-align:right}
+  .mvn{font-family:var(--mono);font-size:11px;color:var(--faint);text-align:right}
   .item{padding:9px 0;border-bottom:1px solid var(--line)}
   .item:last-child{border-bottom:0}
   .item .top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -235,6 +242,7 @@
     <div class="kpis" id="kpis"></div>
     <section class="panel span2" id="p-trend"><div class="head"><span class="name">Volume trend</span><span class="right"><span class="tally" id="t-trend"></span></span></div><div class="body"><div id="trend-chart"></div></div></section>
     <section class="panel span2" id="p-sevtrend"><div class="head"><span class="name">Severity mix over time</span><span class="right"><span class="tally" id="t-sevtrend"></span></span></div><div class="body"><div id="sev-chart"></div></div></section>
+    <section class="panel span2" id="p-movers"><div class="head"><span class="name">Biggest movers</span><span class="right"><span class="tally" id="t-movers"></span></span></div><div class="body"><div id="movers-body"></div></div></section>
     <section class="grid">
       <div class="panel" id="p-lb-client"><div class="head"><span class="name">Clients — all-time</span><span class="right"><span class="tally" id="t-lb-client"></span><button class="exp" data-k="lbclient" title="Expand">⤢</button></span></div><div class="body"></div></div>
       <div class="panel" id="p-lb-site"><div class="head"><span class="name">Sites — all-time</span><span class="right"><span class="tally" id="t-lb-site"></span><button class="exp" data-k="lbsite" title="Expand">⤢</button></span></div><div class="body"></div></div>
@@ -511,6 +519,28 @@ function renderKpis(k){
   if(k.busiest) card("Busiest", k.busiest.count, k.busiest.label);
 }
 
+function renderMovers(mv, kind){
+  const box=$("#movers-body"); box.innerHTML="";
+  $("#t-movers").textContent=`${mv.now_label} vs ${mv.prev_label}`;
+  const cols=el("div","mv-cols");
+  [["Clients",mv.clients],["Categories",mv.categories]].forEach(([title,rows])=>{
+    const col=el("div","mv-col");
+    col.appendChild(el("div","mv-title",title));
+    if(!rows.length){ col.appendChild(el("div","empty","No change between periods.")); }
+    else rows.slice(0,10).forEach(m=>{
+      const up=m.delta>0, row=el("div","mv");
+      row.appendChild(el("div","mvk",m.key||"—"));
+      const d=el("div","mvd",(up?"▲ +":"▼ ")+m.delta); d.style.color=up?"var(--crit)":"var(--low)";
+      row.appendChild(d);
+      row.appendChild(el("div","mvn",`${m.prev} → ${m.now}`));
+      col.appendChild(row);
+    });
+    cols.appendChild(col);
+  });
+  box.appendChild(cols);
+  box.appendChild(el("div","basisline",`▲ more than the previous ${kind} · ▼ fewer`));
+}
+
 /* ---------- Analytics view ---------- */
 let ANLS_KIND="week";
 const CHART={issues:"#2C6E8F", serious:"#B23A2E", hw_units:"#C9A227"};
@@ -555,6 +585,7 @@ function loadAnalytics(){
     drawTrend($("#trend-chart"), a.trend, a.kind);
     $("#t-sevtrend").textContent=`${a.trend.length} ${a.kind}s`;
     drawSevStacked($("#sev-chart"), a.trend, a.kind);
+    renderMovers(a.movers, a.kind);
     const boards=[["client",a.clients,"clients"],["site",a.sites,"sites"],
                   ["cat",a.categories,"categories"],["spec",a.specifics,"issues"]];
     boards.forEach(([id,data,word])=>{

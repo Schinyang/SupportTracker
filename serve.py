@@ -168,18 +168,23 @@ def _full_periods(conn, kind):
 
 
 def _comparison(conn, per):
-    """current vs the average of ALL full periods of the same kind (other than
-    the one being viewed), so any week/month you look at has a baseline."""
+    """current vs the average of the OTHER full periods that actually contain
+    tickets (empty calendar weeks in range are not counted as 'data')."""
     cur = _headline(_rows(conn, per))
     metrics = ("issues", "serious", "hw_units")
 
-    peers = [p for p in _full_periods(conn, per.kind) if p.key != per.key]
-    if peers:
-        hs = [_headline(_rows(conn, p)) for p in peers]
+    hs = []
+    for p in _full_periods(conn, per.kind):
+        if p.key == per.key:
+            continue
+        h = _headline(_rows(conn, p))
+        if h["issues"] > 0:                 # only periods with real data count
+            hs.append(h)
+    if hs:
         base = {m: round(sum(h[m] for h in hs) / len(hs), 1) for m in metrics}
-        basis = "trailing"          # (kept for the frontend; means "vs average")
-        label = (f"average full {per.kind}" if len(peers) == 1
-                 else f"average of {len(peers)} full {per.kind}s")
+        basis = "trailing"
+        s = "" if len(hs) == 1 else "s"
+        label = f"average of {len(hs)} {per.kind}{s} with data"
     else:
         base, basis, label = None, "none", None
 
@@ -412,14 +417,16 @@ def analytics(conn, kind, n):
     serious_all = sum(1 for r in issues_all
                       if r["severity"] in ("High", "Critical"))
     hw_all = sum(p["qty"] for r in issues_all for p in (r.get("parts") or []))
-    complete = [t for t, p in zip(trend, periods) if full_data(p)]
-    avg_per = round(sum(t["issues"] for t in complete) / len(complete), 1) \
-        if complete else 0
+    complete = [t for t, p in zip(trend, periods)
+                if full_data(p) and t["issues"] > 0]
+    weeks_counted = len(complete)
+    avg_per = round(sum(t["issues"] for t in complete) / weeks_counted, 1) \
+        if weeks_counted else 0
     busiest = max(trend, key=lambda t: t["issues"]) if trend else None
     kpis = {
         "total": total,
         "avg_per": avg_per,
-        "avg_per_label": f"per {kind}",
+        "avg_per_label": f"per {kind} · {weeks_counted} with data",
         "pct_serious": (round(serious_all / total * 100) if total else 0),
         "hw_units": hw_all,
         "clients": len({r["client"] for r in issues_all if r["client"]}),
@@ -428,10 +435,43 @@ def analytics(conn, kind, n):
                     if busiest else None),
     }
 
+    # --- movers: change between the two most recent complete periods --------
+    lc = P.last_complete(kind, now)
+    pc = P.shift(lc, -1)
+    now_rows = _rows(conn, lc)
+    prev_rows = _rows(conn, pc)
+
+    def _counts(rows, keyfn):
+        c = {}
+        for r in rows:
+            if r["severity"] == rc.INVALID:
+                continue
+            k = keyfn(r)
+            if k:
+                c[k] = c.get(k, 0) + 1
+        return c
+
+    def _movers(keyfn):
+        a = _counts(now_rows, keyfn)
+        b = _counts(prev_rows, keyfn)
+        rows = [{"key": k, "now": a.get(k, 0), "prev": b.get(k, 0),
+                 "delta": a.get(k, 0) - b.get(k, 0)}
+                for k in (set(a) | set(b))]
+        rows = [r for r in rows if r["delta"] != 0]
+        rows.sort(key=lambda r: (-r["delta"], r["key"].lower()))
+        return rows
+
+    movers = {
+        "now_label": lc.label, "prev_label": pc.label,
+        "clients": _movers(lambda r: r["client"]),
+        "categories": _movers(lambda r: r["category"]),
+    }
+
     return {
         "kind": kind, "n": n, "sevs": list(SEVS),
         "kpis": kpis,
         "trend": trend,
+        "movers": movers,
         "clients": board(lambda r: r["client"]),
         "sites": board(lambda r: (f'{r["site"]} — {r["client"]}'
                                   if r["site"] else "")),

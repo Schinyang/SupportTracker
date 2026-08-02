@@ -138,6 +138,11 @@
   nav.topnav button{font-family:var(--mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase;
     background:none;border:1px solid var(--line-strong);border-radius:6px;color:var(--muted);padding:7px 14px;cursor:pointer}
   nav.topnav button[aria-selected="true"]{color:#fff;background:var(--steel);border-color:var(--steel-dk)}
+  .clientpick{display:flex;align-items:center;gap:8px;margin-right:6px}
+  .clientpick label{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+  .clientpick select{font-family:var(--sans);font-size:13px;color:var(--ink);background:var(--surface);
+    border:1px solid var(--line-strong);border-radius:6px;padding:6px 9px;max-width:220px;cursor:pointer}
+  .clientpick select:focus{outline:2px solid var(--steel);outline-offset:1px}
   .dls{display:flex;gap:8px}
   .anls-controls{display:flex;align-items:center;gap:12px;margin:16px 0 4px;flex-wrap:wrap}
   .anls-controls .lbl{font-size:12px;color:var(--muted)}
@@ -164,6 +169,10 @@
       <span class="eyebrow">Support Review</span>
       <h1>Period dashboard</h1>
       <span class="grow"></span>
+      <span class="clientpick" id="client-wrap">
+        <label for="client-filter">Client</label>
+        <select id="client-filter"><option value="">All clients</option></select>
+      </span>
       <nav class="topnav" id="topnav">
         <button data-view="overview" aria-selected="true">Overview</button>
         <button data-view="analytics" aria-selected="false">Analytics</button>
@@ -202,7 +211,7 @@
   <section class="compare" id="compare"></section>
 
   <section class="note">
-    <div class="head"><span class="name">Manual summary</span><span class="status" id="note-status"></span></div>
+    <div class="head"><span class="name">Manual summary</span><span class="status" id="note-scope"></span><span class="status" id="note-status"></span></div>
     <div class="body">
       <textarea id="note-text" placeholder="What happened this period that the numbers don't show? Saved with this period."></textarea>
       <div class="actions">
@@ -345,9 +354,11 @@ function barList(node,items,{top=12,full=false}={}){
 }
 
 /* ---- app state ---- */
-let KIND="week", KEY=null, DIRTY=false;
+let KIND="week", KEY=null, DIRTY=false, CLIENT="";   // CLIENT "" = all clients
 
 function api(path){ return fetch(path).then(r=>r.json()); }
+/* append the client filter to any api path (nothing when "All clients") */
+function clientQS(){ return CLIENT ? "&client="+encodeURIComponent(CLIENT) : ""; }
 
 function metricCard(title, cur, delta){
   const c=el("div","card");
@@ -451,10 +462,11 @@ function render(pl){
   $("#next").disabled = !pl.nav.next;
   $("#next").onclick = pl.nav.next ? (()=>load(KIND, pl.nav.next)) : null;
   $("#latest").onclick=()=>load(KIND, pl.nav.latest);
-  const q=`?kind=${KIND}&key=${encodeURIComponent(KEY)}`;
+  const q=`?kind=${KIND}&key=${encodeURIComponent(KEY)}`+clientQS();
   $("#dl-html").href="/api/report.html"+q;
   $("#dl-docx").href="/api/report.docx"+q;
   $("#dl").href="/api/export"+q;
+  $("#note-scope").textContent = CLIENT ? "· summary is shared across all clients" : "";
   renderCompare(pl.comparison);
   renderPanels(pl.rows);
   $("#note-text").value = pl.note || "";
@@ -466,7 +478,7 @@ function load(kind, key){
   KIND=kind;
   document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-selected", b.dataset.kind===kind));
   const q = key ? `?kind=${kind}&key=${encodeURIComponent(key)}` : `?kind=${kind}`;
-  api("/api/period"+q).then(pl=>{
+  api("/api/period"+q+clientQS()).then(pl=>{
     if(pl.error){ $("#err").textContent=pl.error; return; }
     render(pl); OV_LOADED=true;
   }).catch(e=>{ $("#err").textContent="Could not reach the server: "+e; });
@@ -576,10 +588,11 @@ function drawTrend(node, trend, kind){
 }
 function loadAnalytics(){
   const n = ANLS_KIND==="month" ? 12 : 16;
-  api(`/api/analytics?kind=${ANLS_KIND}&n=${n}`).then(a=>{
+  api(`/api/analytics?kind=${ANLS_KIND}&n=${n}`+clientQS()).then(a=>{
     if(a.error){ $("#trend-chart").innerHTML=""; return; }
     document.querySelectorAll("#anls-kind button").forEach(b=>b.setAttribute("aria-selected", b.dataset.kind===ANLS_KIND));
-    $("#anls-span").textContent=`Last ${a.trend.length} ${a.kind}s · leaderboards are all-time`;
+    $("#anls-span").textContent=`Last ${a.trend.length} ${a.kind}s · leaderboards are all-time`
+      + (a.client ? ` · ${a.client} only` : "");
     renderKpis(a.kpis);
     $("#t-trend").textContent=`${a.trend.length} ${a.kind}s`;
     drawTrend($("#trend-chart"), a.trend, a.kind);
@@ -694,13 +707,32 @@ $("#note-save").addEventListener("click", ()=>{
 window.addEventListener("beforeunload", e=>{ if(DIRTY){ e.preventDefault(); e.returnValue=""; } });
 window.addEventListener("hashchange", route);
 
+/* ---------- client filter ---------- */
+function loadClients(){
+  api("/api/clients").then(d=>{
+    const sel=$("#client-filter"); if(!sel) return;
+    (d.clients||[]).forEach(name=>{
+      const o=document.createElement("option"); o.value=name; o.textContent=name; sel.appendChild(o);
+    });
+  }).catch(()=>{ /* leave "All clients" only if the list can't load */ });
+}
+function onClientChange(v){
+  CLIENT = v || "";
+  OV_LOADED = false;                       // force the overview to refetch when shown
+  const h = location.hash.replace(/^#/,"");
+  if(h==="analytics") loadAnalytics();
+  else if(h.indexOf("entry/")===0) { /* single ticket: refresh happens on return */ }
+  else load(KIND, KEY);                    // stay on the same period, re-scoped
+}
+$("#client-filter").addEventListener("change", e=>onClientChange(e.target.value));
+
 function initSnapshot(pl){
   // static, self-contained view: hide all live controls, render read-only
-  ["#topnav","#dls","#tabs","#prev","#next","#latest"]
+  ["#topnav","#dls","#tabs","#prev","#next","#latest","#client-wrap"]
     .forEach(s=>{const n=$(s); if(n) n.style.display="none";});
   $("#note-save").style.display="none";
   const ta=$("#note-text"); ta.readOnly=true; ta.style.background="var(--surface)";
-  $("#plabel").textContent=pl.period.label;
+  $("#plabel").textContent=pl.period.label + (pl.client ? ` · ${pl.client}` : "");
   $("#partial").style.display = pl.period.partial ? "" : "none";
   renderCompare(pl.comparison);
   renderPanels(pl.rows);
@@ -711,7 +743,7 @@ function initSnapshot(pl){
 }
 
 if (window.__SNAPSHOT__) initSnapshot(window.__SNAPSHOT__);
-else route();
+else { loadClients(); route(); }
 </script>
 </body>
 </html>

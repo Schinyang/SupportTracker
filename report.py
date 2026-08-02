@@ -121,7 +121,10 @@ def render_text(d):
     L = [f"# Support Report",
          f"_{d['start']:%Y-%m-%d %H:%M} → {d['end']:%Y-%m-%d %H:%M} "
          f"(~{d['span_days']} days, by issue date)_",
-         f"_Generated {d['generated']:%Y-%m-%d %H:%M}_", ""]
+         f"_Generated {d['generated']:%Y-%m-%d %H:%M}_"]
+    if d.get("client"):
+        L.append(f"_Client: {d['client']}_")
+    L.append("")
     if n == 0 and not d["alerts"]:
         return "\n".join(L + ["No entries were logged in this period."])
     cl, si, ca, sp = d["distinct"]
@@ -260,6 +263,9 @@ def render_docx(d, path):
     g.italic = True
     g.font.size = Pt(9)
     g.font.color.rgb = RGBColor(0x80, 0x80, 0x80)
+    if d.get("client"):
+        cl = doc.add_paragraph().add_run(f"Client: {d['client']}")
+        cl.bold = True
 
     n = d["n"]
     if n == 0 and not d["alerts"]:
@@ -373,19 +379,22 @@ def main():
                         help="rows per ranking (default: 10)")
     parser.add_argument("--out", metavar="FILE",
                         help="output .docx path (default: auto-named)")
+    parser.add_argument("--client", metavar="NAME",
+                        help="restrict the report to a single client (exact name)")
     parser.add_argument("--text", action="store_true",
                         help="print a plain-text preview instead of writing Word")
     args = parser.parse_args()
 
     start, end = rc.resolve_period(args)
     conn = rc.connect_ro(args.db)
-    entries = rc.load_entries(conn, start, end)
+    entries = rc.load_entries(conn, start, end, client=args.client)
     span = end - start
-    prev = rc.load_entries(conn, start - span, start)
+    prev = rc.load_entries(conn, start - span, start, client=args.client)
     conn.close()
     prev_issue_count = sum(1 for e in prev if e["severity"] != rc.INVALID)
 
     data = compute(entries, prev_issue_count, start, end, args.top)
+    data["client"] = args.client
 
     if args.text:
         print(render_text(data))

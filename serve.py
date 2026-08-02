@@ -33,6 +33,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = "issues.db"
 
 
+def _slug(s):
+    """Filesystem-safe fragment for download filenames."""
+    keep = "".join(ch if (ch.isalnum() or ch in "-_") else "-"
+                   for ch in str(s)).strip("-")
+    return keep or "client"
+
+
 # --- data access -----------------------------------------------------------
 def open_db(path):
     conn = sqlite3.connect(path, timeout=30)
@@ -117,8 +124,8 @@ def _data_start(conn):
     return max(earliest, cfg)
 
 
-def _rows(conn, per):
-    return rc.load_entries(conn, per.start, per.end)
+def _rows(conn, per, client=None):
+    return rc.load_entries(conn, per.start, per.end, client=client)
 
 
 def _headline(entries):
@@ -167,17 +174,19 @@ def _full_periods(conn, kind):
     return out
 
 
-def _comparison(conn, per):
+def _comparison(conn, per, client=None):
     """current vs the average of the OTHER full periods that actually contain
-    tickets (empty calendar weeks in range are not counted as 'data')."""
-    cur = _headline(_rows(conn, per))
+    tickets (empty calendar weeks in range are not counted as 'data'). When a
+    client is given, both the current figure and the baseline average are that
+    client's own numbers."""
+    cur = _headline(_rows(conn, per, client))
     metrics = ("issues", "serious", "hw_units")
 
     hs = []
     for p in _full_periods(conn, per.kind):
         if p.key == per.key:
             continue
-        h = _headline(_rows(conn, p))
+        h = _headline(_rows(conn, p, client))
         if h["issues"] > 0:                 # only periods with real data count
             hs.append(h)
     if hs:
@@ -219,10 +228,10 @@ def resolve_period(conn, kind, key=None, now=None):
     return P.containing(kind, now)
 
 
-def build_payload(conn, kind, key=None):
+def build_payload(conn, kind, key=None, client=None):
     now = datetime.now()
     per = resolve_period(conn, kind, key, now)
-    entries = _rows(conn, per)
+    entries = _rows(conn, per, client)
     if kind == "all":
         nav = {"prev": None, "next": None, "latest": "all", "current": "all"}
         comparison = {"basis": "alltime", "label": None, "baseline": None,
@@ -238,7 +247,7 @@ def build_payload(conn, kind, key=None):
             "latest": cur_period.key,
             "current": cur_period.key,
         }
-        comparison = _comparison(conn, per)
+        comparison = _comparison(conn, per, client)
         note_key = per.key
     note_row = conn.execute(
         "SELECT note FROM period_notes WHERE period_kind=? AND period_key=?",
@@ -249,6 +258,7 @@ def build_payload(conn, kind, key=None):
         "comparison": comparison,
         "note": note_row[0] if note_row else "",
         "rows": _clean_rows(entries),
+        "client": client or "",
         "generated": now.isoformat(timespec="seconds"),
     }
 
@@ -271,9 +281,9 @@ def save_note(conn, kind, key, note):
     return ts
 
 
-def export_csv_text(conn, kind, key):
+def export_csv_text(conn, kind, key, client=None):
     per = resolve_period(conn, kind, key)
-    rows = _clean_rows(_rows(conn, per))
+    rows = _clean_rows(_rows(conn, per, client))
     cols = ["id", "event_date", "client", "site", "category", "specific",
             "severity", "hardware_replaced", "hardware_parts", "front_title",
             "comment"]
@@ -281,8 +291,10 @@ def export_csv_text(conn, kind, key):
     w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
     w.writeheader()
     w.writerows(rows)
-    fname = "all-time.csv" if kind == "all" else f"{kind}_{per.key}.csv"
-    return buf.getvalue(), fname
+    stem = "all-time" if kind == "all" else f"{kind}_{per.key}"
+    if client:
+        stem = f"{_slug(client)}_{stem}"
+    return buf.getvalue(), f"{stem}.csv"
 
 
 # --- entry detail & analytics ----------------------------------------------
@@ -367,7 +379,7 @@ def entry_detail(conn, eid):
             "thread": thread}
 
 
-def analytics(conn, kind, n):
+def analytics(conn, kind, n, client=None):
     if kind not in P.KINDS:
         kind = "week"
     n = max(3, min(int(n or 12), 52))
@@ -377,7 +389,7 @@ def analytics(conn, kind, n):
     SEVS = ("Low", "Medium", "High", "Critical")
     trend = []
     for p in periods:
-        rows = _rows(conn, p)
+        rows = _rows(conn, p, client)
         h = _headline(rows)
         sev = {s: 0 for s in SEVS}
         for r in rows:
@@ -386,7 +398,7 @@ def analytics(conn, kind, n):
         trend.append({"key": p.key, "label": p.label,
                       "partial": p.is_partial(now), **h, **sev})
 
-    allrows = _rows(conn, resolve_period(conn, "all", None, now))
+    allrows = _rows(conn, resolve_period(conn, "all", None, now), client)
     issues_all = [r for r in allrows if r["severity"] != rc.INVALID]
     data_start = _data_start(conn)
     now_ts = now.timestamp()
@@ -438,8 +450,8 @@ def analytics(conn, kind, n):
     # --- movers: change between the two most recent complete periods --------
     lc = P.last_complete(kind, now)
     pc = P.shift(lc, -1)
-    now_rows = _rows(conn, lc)
-    prev_rows = _rows(conn, pc)
+    now_rows = _rows(conn, lc, client)
+    prev_rows = _rows(conn, pc, client)
 
     def _counts(rows, keyfn):
         c = {}
@@ -469,6 +481,7 @@ def analytics(conn, kind, n):
 
     return {
         "kind": kind, "n": n, "sevs": list(SEVS),
+        "client": client or "",
         "kpis": kpis,
         "trend": trend,
         "movers": movers,
@@ -529,6 +542,8 @@ def report_docx(payload):
     doc.add_heading(per["label"], level=0)
     doc.add_paragraph(
         f"Support report · generated {payload['generated'].replace('T', ' ')}")
+    if payload.get("client"):
+        doc.add_paragraph(f"Client: {payload['client']}")
 
     if cmp["basis"] == "alltime":
         doc.add_heading("All-time totals", level=1)
@@ -635,16 +650,26 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 conn = open_db(self.db_path)
                 payload = build_payload(conn, q.get("kind", ["week"])[0],
-                                        q.get("key", [None])[0])
+                                        q.get("key", [None])[0],
+                                        q.get("client", [None])[0] or None)
                 conn.close()
                 return self._json(200, payload)
+            except Exception as e:                       # noqa
+                return self._json(400, {"error": str(e)})
+        if u.path == "/api/clients":
+            try:
+                conn = open_db(self.db_path)
+                names = rc.list_clients(conn)
+                conn.close()
+                return self._json(200, {"clients": names})
             except Exception as e:                       # noqa
                 return self._json(400, {"error": str(e)})
         if u.path == "/api/export":
             try:
                 conn = open_db(self.db_path)
                 text, fname = export_csv_text(conn, q.get("kind", ["week"])[0],
-                                              q.get("key", [None])[0])
+                                              q.get("key", [None])[0],
+                                              q.get("client", [None])[0] or None)
                 conn.close()
                 return self._send(200, text, "text/csv",
                                   {"Content-Disposition":
@@ -655,10 +680,13 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 conn = open_db(self.db_path)
                 pl = build_payload(conn, q.get("kind", ["week"])[0],
-                                   q.get("key", [None])[0])
+                                   q.get("key", [None])[0],
+                                   q.get("client", [None])[0] or None)
                 conn.close()
                 stem = "all-time" if pl["period"]["kind"] == "all" \
                     else f'{pl["period"]["kind"]}-{pl["period"]["key"]}'
+                if pl.get("client"):
+                    stem = f'{_slug(pl["client"])}-{stem}'
                 return self._send(
                     200, make_snapshot_html(pl), "text/html; charset=utf-8",
                     {"Content-Disposition":
@@ -669,7 +697,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 conn = open_db(self.db_path)
                 pl = build_payload(conn, q.get("kind", ["week"])[0],
-                                   q.get("key", [None])[0])
+                                   q.get("key", [None])[0],
+                                   q.get("client", [None])[0] or None)
                 conn.close()
                 try:
                     blob = report_docx(pl)
@@ -678,6 +707,8 @@ class Handler(BaseHTTPRequestHandler):
                                             "python-docx (pip install python-docx)"})
                 stem = "all-time" if pl["period"]["kind"] == "all" \
                     else f'{pl["period"]["kind"]}-{pl["period"]["key"]}'
+                if pl.get("client"):
+                    stem = f'{_slug(pl["client"])}-{stem}'
                 return self._send(
                     200, blob,
                     "application/vnd.openxmlformats-officedocument."
@@ -690,7 +721,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 conn = open_db(self.db_path)
                 out = analytics(conn, q.get("kind", ["week"])[0],
-                                q.get("n", [12])[0])
+                                q.get("n", [12])[0],
+                                q.get("client", [None])[0] or None)
                 conn.close()
                 return self._json(200, out)
             except Exception as e:                       # noqa

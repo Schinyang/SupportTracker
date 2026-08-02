@@ -110,10 +110,14 @@ def _parts_by_entry(conn, ids):
     return out
 
 
-def load_entries(conn, start_dt, end_dt):
+def load_entries(conn, start_dt, end_dt, client=None):
     """Tickets whose event time falls in [start, end) as dicts. Each dict gets
     `event_at` (unix), `event_dt` (datetime), `event_date` (ISO string) and
-    `parts` (list of {'name','qty'} from the structured hardware tables)."""
+    `parts` (list of {'name','qty'} from the structured hardware tables).
+
+    If `client` is given (an exact client name), only that client's tickets are
+    returned. Tickets with no client set are excluded when a client is
+    selected. Passing None (the default) returns every client, unchanged."""
     rows = conn.execute(
         _QUERY, (start_dt.timestamp(), end_dt.timestamp())).fetchall()
     out = []
@@ -124,10 +128,23 @@ def load_entries(conn, start_dt, end_dt):
         d["event_date"] = (d["event_dt"].isoformat(timespec="seconds")
                            if d["event_dt"] else "")
         out.append(d)
+    if client:
+        out = [d for d in out if d.get("client") == client]
     parts = _parts_by_entry(conn, [d["id"] for d in out])
     for d in out:
         d["parts"] = parts.get(d["id"], [])
     return out
+
+
+def list_clients(conn):
+    """Distinct client names that have at least one ticket, sorted. Feeds the
+    dashboard's client picker."""
+    q = ("SELECT DISTINCT c.name FROM entries e "
+         "JOIN clients c ON c.id = e.client_id "
+         "WHERE e.kind = 'ticket' AND c.name IS NOT NULL "
+         "  AND TRIM(c.name) <> '' "
+         "ORDER BY c.name COLLATE NOCASE")
+    return [r[0] for r in conn.execute(q).fetchall()]
 
 
 def hardware_totals(entries):
